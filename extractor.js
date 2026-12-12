@@ -8,7 +8,7 @@ export function readOpenKlaviyoTab(fixture) {
   let url;
   try { url = new URL(fixture ? fixture.url : location.href); } catch { /* Unsupported URL. */ }
   const isKlaviyoTab = Boolean(url?.protocol === "https:" && /(^|\.)klaviyo\.com$/i.test(url.hostname));
-  const result = { isKlaviyoTab, pageKind: "other", detected, notes };
+  const result = { isKlaviyoTab, pageKind: "other", detected, notes, conflicts: [] };
   if (!isKlaviyoTab) {
     notes.push("Open a Klaviyo tab or enter your figures below.");
     return result;
@@ -41,7 +41,8 @@ export function readOpenKlaviyoTab(fixture) {
   const after = new RegExp("^" + label + "\\s*[:：]?\\s*" + pair + "$", "i");
   const before = new RegExp("^" + pair + "\\s+" + label + "$", "i");
   const cap = new RegExp("^(?:plan profile limit|profile limit|profile cap)\\s*:?\\s*" + num + "$", "i");
-  const fee = /^(?:(?:current (?:monthly )?fee|monthly (?:plan fee|fee)|(?:current )?(?:email )?plan)\s*:?\s*)?\$([\d,]+(?:\.\d{1,2})?)\s*\/\s*(?:mo|month)\.?$/i;
+  // A bare price elsewhere on a billing page can belong to a different plan.
+  const fee = /^(?:current )?email plan\s*:?\s*\$([\d,]+(?:\.\d{1,2})?)\s*\/\s*(?:mo|month)\.?$/i;
   const renewal = /^(?:renews(?: on)?|next billing date|renewal date)\s*:?\s*(.+)$/i;
   const months = "jan feb mar apr may jun jul aug sep oct nov dec".split(" ");
   function dateIso(raw) {
@@ -60,7 +61,7 @@ export function readOpenKlaviyoTab(fixture) {
     const value = Number(raw.replaceAll(",", ""));
     if (Number.isSafeInteger(value)) values[key].add(value);
   }
-  function parseLine(line, includePrice) {
+  function parseLine(line) {
     const suffix = before.exec(line);
     const prefix = after.exec(line);
     if (prefix || suffix) {
@@ -73,7 +74,7 @@ export function readOpenKlaviyoTab(fixture) {
     }
     count("planProfileLimit", cap.exec(line)?.[1]);
     if (result.pageKind !== "billing") return;
-    const price = includePrice && fee.exec(line)?.[1];
+    const price = fee.exec(line)?.[1];
     if (price && /^(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d{1,2})?$/.test(price)) {
       const value = Number(price.replaceAll(",", ""));
       if (Number.isSafeInteger(Math.round(value * 100))) values.currentMonthlyFee.add(value);
@@ -85,13 +86,8 @@ export function readOpenKlaviyoTab(fixture) {
   // Combine adjacent fragments only when every fragment consists entirely of
   // metric labels, units, numbers or date words. Unrelated text breaks a group.
   const allowed = /^(?:(?:active|email|profiles|monthly|sends|plan|profile|limit|cap|current|fee|mo|month|renews|on|next|billing|renewal|date|jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\b|[\d\s,$:：./-])+$/i;
-  const otherProduct = /\b(?:sms|mms|text messages?|mobile messaging|reviews|add[- ]?ons?|composer|customer hub)\b/i;
-  const emailPlan = /\b(?:email plan|profiles (?:and|&) email|current monthly fee)\b/i;
   function scan(lines) {
-    let includePrice = true;
     for (let i = 0; i < lines.length; i++) {
-      if (otherProduct.test(lines[i])) includePrice = false;
-      else if (emailPlan.test(lines[i])) includePrice = true;
       let joined = "", longest = "", end = i;
       for (let j = i; j < Math.min(i + 10, lines.length); j++) {
         const part = lines[j].trim().replace(/\s+/g, " ");
@@ -104,7 +100,7 @@ export function readOpenKlaviyoTab(fixture) {
           end = j;
         }
       }
-      if (longest) { parseLine(longest, includePrice); i = end; }
+      if (longest) { parseLine(longest); i = end; }
     }
   }
 
@@ -136,8 +132,6 @@ export function readOpenKlaviyoTab(fixture) {
         group = [];
       }
       if (line.length <= 150 && allowed.test(line)) group.push(line);
-      else if (line.length <= 100 && otherProduct.test(line)) group.push("add-on");
-      else if (line.length <= 100 && emailPlan.test(line)) group.push("email plan");
       else if (group.at(-1) !== "") group.push("");
       previousBlock = block;
     }
@@ -146,7 +140,10 @@ export function readOpenKlaviyoTab(fixture) {
 
   for (const [key, found] of Object.entries(values)) {
     if (found.size === 1) detected[key] = found.values().next().value;
-    if (found.size > 1) notes.push(`Multiple values for ${key}. Confirm it manually.`);
+    if (found.size > 1) {
+      result.conflicts.push(key);
+      notes.push(`Multiple values for ${key}. Confirm it manually.`);
+    }
   }
   if (result.pageKind === "lists" && detected.activeProfiles !== null) {
     notes.push("Confirm the count covers your whole account in Billing.");

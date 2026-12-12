@@ -13,10 +13,10 @@ export const runtimeFiles = [
 
 export function verifyManifest(manifest) {
   assert.equal(manifest.manifest_version, 3);
-  assert.equal(manifest.version, "1.0.0");
+  assert.equal(manifest.version, "1.0.1");
   assert.equal(manifest.name, "ProfileTrim — Klaviyo Billing & Active Profile Tier Checker");
   assert.equal(manifest.short_name, "ProfileTrim");
-  assert.equal(manifest.description, "Check how many inactive Klaviyo profiles separate you from the next cheaper plan tier. Local tab read, zero API keys.");
+  assert.equal(manifest.description, "Estimate the gap to a lower Klaviyo email tier using active profile counts and sends. Local tab read, zero API keys.");
   assert.ok(manifest.name.length <= 75 && manifest.short_name.length <= 12 && manifest.description.length <= 132);
   assert.deepEqual(manifest.permissions, ["activeTab", "scripting"]);
   for (const key of ["host_permissions", "optional_permissions", "optional_host_permissions", "background", "content_scripts"]) {

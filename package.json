@@ -1,7 +1,7 @@
 {
   "name": "@quicksilverlab/profiletrim-extension",
-  "version": "1.0.0",
-  "description": "Local-first MV3 Chrome extension that checks how many inactive Klaviyo profiles separate you from the next cheaper plan tier — strictly activeTab + scripting, zero API keys, zero network calls.",
+  "version": "1.0.1",
+  "description": "Local-first MV3 Chrome extension that estimates a Klaviyo email tier gap using aggregate counts — strictly activeTab + scripting, zero API keys, zero network calls.",
   "type": "module",
   "license": "MIT",
   "homepage": "https://profiletrim.com",

@@ -4,9 +4,11 @@ import { readOpenKlaviyoTab } from "./extractor.js";
 const el = id => document.getElementById(id);
 let analysis = null;
 let importedCap = null;
+let usedMonthlySends = null;
 let pageKind = null;
 let menuCap;
 let copyTimer;
+let revision = 0;
 
 function showText(id, text) {
   const node = el(id);
@@ -15,6 +17,7 @@ function showText(id, text) {
 }
 
 function refresh() {
+  revision++;
   clearTimeout(copyTimer);
   el("copy").textContent = "Copy Worksheet (.md)";
   showText("action-status", "");
@@ -47,7 +50,7 @@ function refresh() {
     }
     if (choice === "custom" && !targetCap) throw new Error("Enter your custom target cap.");
     analysis = analyzeTierGap({
-      activeProfiles: raw, plannedMonthlySends: el("sends").value, renewalDateIso: el("renewal").value,
+      activeProfiles: raw, usedMonthlySends, requireObserved:true, plannedMonthlySends: el("sends").value, renewalDateIso: el("renewal").value,
       targetCap, currentMonthlyFee: el("current-fee").value, targetMonthlyFee: el("target-fee").value, currentPlanCap: importedCap
     });
   } catch (e) {
@@ -70,9 +73,10 @@ function refresh() {
     el("target-label").textContent = `${formatCount(a.targetCap)} target`;
     el("active-label").textContent = `${formatCount(a.activeProfiles)} active`;
   }
-  showText("savings", a ? `Potential ${formatUsd(a.monthlyDropUsd)}/mo · ${formatUsd(a.annualizedDropUsd)}/yr` : "");
+  const increase = a && Math.round(a.targetMonthlyFee * 100) - Math.round(a.currentMonthlyFee * 100);
+  showText("savings", increase > 0 ? `The target costs ${formatUsd(increase / 100)} more per month.` : "");
   showText("decision", a ? decisionText(a) : "");
-  el("decision").classList.toggle("warning", Boolean(a && (a.withinPlanSendLimit === false || a.verdict === "DIY_BETTER")));
+  el("decision").classList.toggle("warning", Boolean(a && (a.withinPlanSendLimit === false || a.verdict === "FORECAST_CONFLICT" || a.verdict === "DIY_BETTER")));
   const schedule = el("milestones");
   schedule.replaceChildren();
   schedule.hidden = el("lag").hidden = !a?.renewalMilestones;
@@ -86,13 +90,29 @@ function refresh() {
 }
 
 el("inputs").addEventListener("submit", event => event.preventDefault());
+function clearSource() {
+  el("inputs").reset();
+  importedCap = usedMonthlySends = pageKind = null;
+  showText("observed", "");
+}
 el("inputs").addEventListener("input", event => {
-  if (event.target === el("target")) el("target-fee").value = "";
+  if (event.target === el("active") && pageKind) {
+    const edited = el("active").value;
+    clearSource();
+    el("active").value = edited;
+    showText("read-status", "Manual entry. Previous tab values cleared.");
+  }
+  if (event.target === el("target") || event.target === el("custom-cap") ||
+      (event.target === el("active") && el("target").value === "auto")) el("target-fee").value = "";
   refresh();
 });
 
 el("read").addEventListener("click", async () => {
+  // A failed or delayed second read must never export the first account.
   el("read").disabled = true;
+  clearSource();
+  refresh();
+  el("inputs").inert = true;
   showText("read-status", "Reading visible billing counters…");
   try {
     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
@@ -103,39 +123,46 @@ el("read").addEventListener("click", async () => {
     }
     const [{ result }] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: readOpenKlaviyoTab });
     const d = result.detected;
-    if (!result.isKlaviyoTab || Object.values(d).every(value => value === null)) {
+    if (!result.isKlaviyoTab || result.conflicts.length || Object.values(d).every(value => value === null)) {
       showText("read-status", result.notes.join(" ") || "No visible billing counters. Enter your figures below.");
       return;
     }
-    // A second read may belong to another account. Start a fresh worksheet.
-    el("inputs").reset();
     pageKind = result.pageKind;
     importedCap = d.planProfileLimit;
+    usedMonthlySends = d.monthlySends;
     el("active").value = d.activeProfiles ?? "";
     el("current-fee").value = d.currentMonthlyFee ?? "";
     el("renewal").value = d.renewalDate ?? "";
     const observed = [];
     if (importedCap !== null) observed.push(`Billed cap: ${formatCount(importedCap)} profiles.`);
     if (d.currentMonthlyFee !== null) observed.push(`Read fee: ${formatUsd(d.currentMonthlyFee)}/mo.`);
+    else observed.push("Verify the current fee. Blank fee fields use reference rates.");
     if (d.monthlySends !== null) observed.push(`Used this cycle: ${formatCount(d.monthlySends)} sends. Enter your full-month forecast above.`);
     showText("observed", observed.join(" "));
     showText("read-status", [`Read from Klaviyo ${pageKind === "lists" ? "Lists & Segments" : pageKind}.`, ...result.notes].join(" "));
     refresh();
   } catch {
     showText("read-status", "Tab read unavailable. Reopen this popup on Klaviyo or enter your figures below.");
-  } finally { el("read").disabled = false; }
+  } finally { el("inputs").inert = false; el("read").disabled = false; }
 });
 
 const worksheet = () => buildRenewalWorksheetMarkdown(analysis, { pageKind });
 el("copy").addEventListener("click", async () => {
   if (!analysis) return;
+  const requested = ++revision;
+  clearTimeout(copyTimer);
+  el("copy").textContent = "Copy Worksheet (.md)";
+  showText("action-status", "");
   try {
     await navigator.clipboard.writeText(worksheet());
+    if (requested !== revision) return;
     el("copy").textContent = "Copied";
     showText("action-status", "Worksheet copied.");
     clearTimeout(copyTimer);
     copyTimer = setTimeout(() => { el("copy").textContent = "Copy Worksheet (.md)"; showText("action-status", ""); }, 2400);
-  } catch { showText("action-status", "Clipboard unavailable. Use Download .md to save the worksheet."); }
+  } catch {
+    if (requested === revision) showText("action-status", "Clipboard unavailable. Use Download .md to save the worksheet.");
+  }
 });
 el("download").addEventListener("click", () => {
   if (!analysis) return;

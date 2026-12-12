@@ -80,11 +80,14 @@ function milestones(iso) {
 
 export function analyzeTierGap({
   activeProfiles, currentMonthlyFee, targetCap, targetMonthlyFee, plannedMonthlySends,
-  candidateSuppressCount, renewalDateIso, currentPlanCap
+  candidateSuppressCount, renewalDateIso, currentPlanCap, usedMonthlySends, targetSendLimit, requireObserved = false
 }) {
   const active = optionalNumber(activeProfiles, "active profile count");
   if (active === null) throw new RangeError("Enter your active profile count.");
   const observedCap = optionalNumber(currentPlanCap, "current plan cap");
+  if (observedCap !== null && (observedCap === 0 || observedCap < active)) {
+    throw new RangeError("Confirm the active profile count and current plan cap.");
+  }
   const currentCap = observedCap ?? ALL_TIERS.find(([cap]) => active <= cap)?.[0] ?? null;
   const currentRate = ALL_TIERS.find(([cap]) => cap === currentCap)?.[1];
   const next = ALL_TIERS.filter(([cap]) => cap < (currentCap ?? Infinity)).at(-1);
@@ -99,61 +102,92 @@ export function analyzeTierGap({
   if (fee == null) throw new RangeError("Enter the monthly fee for your custom target.");
   const planned = optionalNumber(plannedMonthlySends, "planned monthly send count");
   const candidates = optionalNumber(candidateSuppressCount, "eligible candidate count");
+  if (candidates !== null && candidates > active) throw new RangeError("Eligible candidates exceed the active profile count.");
   const gap = Math.max(0, active - target);
   const cents = Math.max(0, Math.round(current * 100) - Math.round(fee * 100));
-  const sendLimit = target === 250 && fee === 0 ? 500 : target * 10;
-  const safe = planned === null ? null : planned <= sendLimit;
-  let verdict = "DROP_NOW";
-  if (currentCap === 250 && current === 0 && gap === 0) verdict = "ALREADY_AT_FLOOR";
-  else if (safe === false) verdict = "SEND_CAPPED";
-  else if (cents <= 1900 || gap === 0) verdict = "DIY_BETTER";
+  const used = optionalNumber(usedMonthlySends, "sends already used");
+  const explicitLimit = optionalNumber(targetSendLimit, "target send allowance");
+  if (explicitLimit === 0) throw new RangeError("Enter a positive target send allowance.");
+  const isFree = target === 250 && fee === 0;
+  if (isFree && explicitLimit !== null && explicitLimit !== 500) throw new RangeError("The reference free tier allows 500 sends.");
+  // A custom tier has no known send allowance. A forecast cannot undo sends already used.
+  const sendLimit = explicitLimit ?? (isFree ? 500 : targetRate == null ? null : target * 10);
+  const required = Math.max(used ?? 0, planned ?? 0);
+  // Observed sends must already be in this cycle's forecast. A known
+  // overage is conclusive even if the forecast is also inconsistent.
+  const conflict = planned !== null && used !== null && planned < used;
+  const safe = sendLimit !== null && required > sendLimit ? false
+    : sendLimit === null || planned === null || conflict || (requireObserved && used === null) ? null : true;
+  const enough = gap === 0 || (candidates === null ? null : candidates >= gap);
+  const canReachTarget = safe === false || enough === false ? false : safe === true && enough === true ? true : null;
+  let verdict;
+  if (safe === false) verdict = "SEND_CAPPED";
+  else if (conflict) verdict = "FORECAST_CONFLICT";
+  else if (requireObserved && used === null) verdict = "MISSING_USAGE";
+  else if (currentCap === 250 && current === 0 && gap === 0) verdict = "ALREADY_AT_FLOOR";
+  else if (gap === 0) verdict = "REVIEW_PLAN";
+  else if (enough === false) verdict = "INSUFFICIENT_CANDIDATES";
+  else if (canReachTarget === null) verdict = "REVIEW_INPUTS";
+  else if (cents === 0) verdict = "NO_SAVINGS";
+  else if (cents <= 1900) verdict = "DIY_BETTER";
+  else verdict = "READY_FOR_REVIEW";
   return {
     activeProfiles: active, currentCap, currentMonthlyFee: current, targetCap: target, targetMonthlyFee: fee,
     profilesToDrop: gap, monthlyDropUsd: cents / 100, annualizedDropUsd: cents * 12 / 100,
-    plannedMonthlySends: planned, sendLimit, sendCapSafe: planned === null ? null : planned <= target * 10, withinPlanSendLimit: safe,
-    candidateSuppressCount: candidates, canReachTarget: candidates === null ? null : candidates >= gap,
+    plannedMonthlySends: planned, usedMonthlySends: used, sendLimit, sendCapSafe: safe,
+    withinPlanSendLimit: safe, candidateSuppressCount: candidates, hasEnoughCandidates: enough, canReachTarget,
     renewalDateIso: renewalDateIso || null, renewalMilestones: milestones(renewalDateIso), verdict
   };
 }
 
 export function decisionText(a) {
+  const required = Math.max(a.usedMonthlySends ?? 0, a.plannedMonthlySends ?? 0);
   if (a.withinPlanSendLimit === false) {
-    const excess = a.plannedMonthlySends - a.sendLimit;
-    return `Send-capped · ${formatCount(excess)} ${excess === 1 ? "send" : "sends"} over the target limit.`;
+    const excess = required - a.sendLimit;
+    return `Hold. ${formatCount(excess)} ${excess === 1 ? "send" : "sends"} over the target limit.`;
   }
-  if (a.verdict === "ALREADY_AT_FLOOR") return "Already on the free tier. Stay put.";
-  if (!a.profilesToDrop) return "Your count already fits. Review the rate in Billing.";
-  if (a.verdict === "DIY_BETTER") return "Keep it DIY. The fee drop is $19/mo or less.";
-  if (a.canReachTarget === false) return "Eligible candidates fall short of the target.";
-  if (a.withinPlanSendLimit === null) return "Enter planned sends to check the target limit.";
-  return `${formatCount(a.sendLimit - a.plannedMonthlySends)} sends of headroom on the target tier.`;
+  if (a.verdict === "FORECAST_CONFLICT") return "Hold. The forecast omits sends already made. Check the billing cycle and include all sends.";
+  if (a.verdict === "MISSING_USAGE") return "Hold. Check sends already used in Billing against your full-cycle forecast.";
+  if (a.verdict === "ALREADY_AT_FLOOR") return "Already at the free tier in this model. Verify usage in Billing.";
+  if (!a.profilesToDrop) return "Your count already fits. Check the send allowance and rate in Billing.";
+  if (a.hasEnoughCandidates === false) {
+    return `Hold. ${formatCount(a.profilesToDrop - a.candidateSuppressCount)} more eligible profiles needed.`;
+  }
+  if (a.sendLimit === null) return "Custom plan. Confirm the target send allowance in Billing.";
+  if (a.plannedMonthlySends === null) return "Enter planned sends to check the target limit.";
+  if (a.candidateSuppressCount === null) return "Check eligible profiles after exclusions before changing tiers.";
+  if (a.verdict === "NO_SAVINGS") return "Hold. The target monthly fee saves nothing.";
+  if (a.verdict === "DIY_BETTER") return "Review manually. Gross savings are $19/mo or less.";
+  return `${formatCount(a.sendLimit - required)} sends of headroom. Verify fees, exclusions and limits in Billing.`;
 }
 
 export function buildRenewalWorksheetMarkdown(a, context = {}) {
   const n = formatCount;
   const usd = formatUsd;
   const m = a.renewalMilestones;
-  const sendCheck = a.withinPlanSendLimit === null ? "Pending forecast" : a.withinPlanSendLimit ? "Within limit" : "Over limit";
+  const sendCheck = a.verdict === "FORECAST_CONFLICT" ? "Inconsistent forecast" : a.verdict === "MISSING_USAGE" ? "Unverified usage" : a.sendLimit === null ? "Confirm contract" : a.withinPlanSendLimit === null ? "Pending forecast" : a.withinPlanSendLimit ? "Within limit" : "Over limit";
   const source = ["billing", "people", "lists"].includes(context.pageKind)
     ? `Local ${context.pageKind} tab read and editable inputs` : "Manual inputs";
   return [
     "# ProfileTrim · Finance + Ops Renewal Worksheet", "",
-    `Input source: ${source}. Amounts in USD.`, "",
+    `Input source: ${source}. Amounts in USD. Blank fees and inferred caps use reference rates. Check both written quotes.`, "",
     "| Billing check | Current | Target |", "| --- | ---: | ---: |",
     `| Profile cap | ${a.currentCap === null ? "Contracted" : n(a.currentCap)} | ${n(a.targetCap)} |`,
     `| Monthly fee | ${usd(a.currentMonthlyFee)} | ${usd(a.targetMonthlyFee)} |`, "",
     `**${n(a.activeProfiles)} active profiles. ${n(a.profilesToDrop)} profiles to trim to reach the target.**`,
-    `Potential gross fee drop: ${usd(a.monthlyDropUsd)}/mo (${usd(a.annualizedDropUsd)}/yr at the same rate).`,
-    `Planned monthly sends: ${a.plannedMonthlySends === null ? "Unknown" : n(a.plannedMonthlySends)}. Target limit: ${n(a.sendLimit)}. ${sendCheck}.`,
+    a.targetMonthlyFee > a.currentMonthlyFee ? `The target costs ${usd((Math.round(a.targetMonthlyFee * 100) - Math.round(a.currentMonthlyFee * 100)) / 100)} more per month.` :
+    a.canReachTarget !== true ? "Fee reduction unverified. Check the candidate count and send allowance." :
+      `Potential gross fee drop: ${usd(a.monthlyDropUsd)}/mo (${usd(a.annualizedDropUsd)}/yr at the same rate).`,
+    `Planned monthly sends: ${a.plannedMonthlySends === null ? "Unknown" : n(a.plannedMonthlySends)}. Already used: ${a.usedMonthlySends == null ? "Unknown" : n(a.usedMonthlySends)}. Target limit: ${a.sendLimit === null ? "Unknown" : n(a.sendLimit)}. ${sendCheck}.`,
     `Eligible candidates after exclusions: ${a.candidateSuppressCount === null ? "To be reviewed" : n(a.candidateSuppressCount)}.`,
-    decisionText(a), "", "## Ops · Exclusion review", "",
+    decisionText(a), "This is a planning estimate. Confirm actual profile counts, exclusions, rates and send limits before making changes.", "", "## Ops · Exclusion review", "",
     "- [ ] Protect purchasers.", "- [ ] Protect VIPs.", "- [ ] Protect recent clickers.",
     "- [ ] Protect young profiles still in onboarding.",
     "- [ ] Count eligible inactive profiles after exclusions and confirm the target is reachable.", "",
     "## Finance + Ops · Renewal schedule (UTC)", "",
     `Renewal: ${a.renewalDateIso ?? "Enter billing date"}`, "",
     `- [ ] T-7 Preview · ${m?.previewIso ?? "Unscheduled"} · Ops reviews exclusions and projected sends.`,
-    `- [ ] T-5 Approval · ${m?.approvalIso ?? "Unscheduled"} · Finance confirms both fees. Ops applies approved changes.`,
+    `- [ ] T-5 Approval · ${m?.approvalIso ?? "Unscheduled"} · Finance confirms both fees. Ops confirms exclusions before any change.`,
     `- [ ] T-48h Final Check · ${m?.finalCheckIso ?? "Unscheduled"} · Both owners verify the refreshed billing count.`, "",
     "Large suppressions can take up to 72 hours to appear in Klaviyo billing. Allow time between approval and the final check.",
     "- [ ] Verify Auto-Downgrade in Klaviyo Billing. Enable it if eligible with flexible sending, or select the lower plan manually.",

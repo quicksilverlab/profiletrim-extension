@@ -1,21 +1,22 @@
 # ProfileTrim — Klaviyo Billing & Active Profile Tier Checker (Chrome Extension)
 
-Local-first Chrome Manifest V3 extension that calculates exactly how many inactive Klaviyo profiles separate your account from the next cheaper plan tier — using **strictly `activeTab` + `scripting`**, **zero API keys**, **zero host permissions**, and **zero network requests**.
+Check the gap between your active profile count and a lower email plan. The Chrome popup works locally. Copy a Markdown worksheet for the people who own campaign volume and billing.
 
-- **Web Tier Calculator & Browser-Local CSV Analyzer:** [profiletrim.com](https://profiletrim.com)
-- **Open-Source MIT Local CLI:** [`quicksilverlab/profiletrim-cli`](https://github.com/quicksilverlab/profiletrim-cli)
-- **Privacy Policy:** [profiletrim.com/extension-privacy](https://profiletrim.com/extension-privacy)
+**Using version 1.0.0?** Rebuild from this branch and read Billing again. The earlier popup could miss a send overage, mix in the rate for a different product or retain the previous account after a failed read. Verify `1.0.1` in the extension details before reviewing a new quote.
 
-## What It Does Locally
+## Check a renewal
 
-- **Active-Tab Klaviyo Billing Read:** When clicked on a Klaviyo Billing, Lists, or People page, reads visible billing/active-profile counters strictly in-memory — never reading personal subscriber records, email addresses, or settings pages.
-- **2026 Tier-Cliff & Send-Cap Guardrail:** Models published 2026 USD Klaviyo email tiers (plus negotiated custom contract fee overrides in cents) and checks the 10× monthly send limit before recommending any downgrade.
-- **Two-Person Finance + Ops Renewal Worksheet (.md):** Generates a UTC T-7 / T-5 / T-48h renewal checklist citing Klaviyo's up-to-72h count-lag window and explicit buyer/VIP/recent-clicker/young-profile exclusions.
+1. Open a Klaviyo billing overview. Choose **Read Klaviyo Tab**. Verify the count, billed cap, send meter and date. The current price must have an explicit email plan label to be imported. Blank fees use reference rates. Enter your negotiated fees and confirm the allowance on the quote.
+2. Enter all sends in that billing cycle, including those already sent. For example, 150,001 sends used against an allowance of 150,000 puts the change on hold even if the forecast says 42,000. A forecast below usage needs correction. Missing usage leaves capacity unverified.
+3. Check **Copy Worksheet** or **Download**. Keep the document private. A count cannot establish which profiles are eligible or whether the bill will fall. The worksheet records dates for your own review. The popup cannot change a list, schedule work or switch a plan.
 
-## Hard Privacy & Permission Boundary (CI-Verified)
+A new read clears previous inputs, even if it fails. Conflicting counters prevent the import. Editing the imported active count switches to manual entry and clears the old account values. People and list pages may have incomplete totals. Confirm the full account in Billing.
 
-- `"permissions": ["activeTab", "scripting"]` — NO `host_permissions`, NO `storage`, NO `background`, NO `content_scripts`, and NO `<all_urls>`.
-- Extension CSP enforces `connect-src 'none'` — automated CI tests fail if `fetch`, `XMLHttpRequest`, `sendBeacon`, `WebSocket`, `localStorage`, `sessionStorage`, `indexedDB`, or `eval` ever appear in runtime JS.
+The built-in table estimates USD fees, 500 sends for the reference free tier and ten times the cap on listed paid tiers. A custom tier outside the table needs a separate allowance check. For explicit limits and growth, use the [free planner](https://profiletrim.com/) or [offline renewal worksheet](https://github.com/quicksilverlab/profiletrim-cli/blob/main/examples/agency-renewal.md). See [Klaviyo billing](https://help.klaviyo.com/hc/en-us/articles/115000976672) for how and when a lower tier can take effect.
+
+## Privacy and permissions
+
+Only `activeTab` and `scripting` are required. The extension examines visible text on supported Klaviyo pages after a click. It keeps matching aggregate figures in the popup. It uses no account token, background process, storage or network API. External links open only when selected. The [privacy notice](https://profiletrim.com/extension-privacy) covers the extension.
 
 ## Load Unpacked in Chrome
 
@@ -24,6 +25,8 @@ git clone https://github.com/quicksilverlab/profiletrim-extension.git
 cd profiletrim-extension
 npm test
 ```
+
+The test command generates the local icons.
 
 1. Open `chrome://extensions` and enable **Developer mode**.
 2. Click **Load unpacked** and select this directory.
