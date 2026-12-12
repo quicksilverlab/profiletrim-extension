@@ -1,0 +1,81 @@
+:root {
+  color-scheme: light;
+  --pine: #0e2a22;
+  --paper: #faf8f3;
+  --line: #e4e0d5;
+  --ink: #111827;
+  --green: #059669;
+  --amber: #d97706;
+  --mono: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font: 14px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+  background: var(--paper);
+}
+* { box-sizing: border-box }
+[hidden] { display: none !important }
+body { margin: 0; width: 400px; max-width: 100% }
+h1, h2, p { margin: 0 }
+header, footer, .brand, .actions, .legend { display: flex; align-items: center }
+header { background: var(--pine); color: white; justify-content: space-between; padding: 14px 18px; gap: 8px }
+.brand { gap: 8px }
+.brand img { border-radius: 6px }
+h1 { font-size: 19px; line-height: 1; letter-spacing: -.8px; font-weight: 650 }
+.brand i { width: 6px; height: 6px; border-radius: 50%; background: #64cf9d }
+button, select, input { font: inherit; color: inherit; font-variant-numeric: tabular-nums }
+button, select, summary { cursor: pointer }
+button { border: 1px solid transparent; border-radius: 6px; font-size: 12px; font-weight: 650; min-height: 36px }
+button:focus-visible, a:focus-visible, summary:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid #087759; outline-offset: 2px }
+header button { background: #224439; color: white; border-color: #537266; padding: 0 11px }
+header button:focus-visible { outline-color: #b7f1d5 }
+header button:hover { background: #315548 }
+main { padding: 16px 18px 14px }
+.card { background: #fffefa; border: 1px solid var(--line); padding: 15px 16px 14px; border-radius: 9px }
+h2 { color: #486154; text-transform: uppercase; letter-spacing: 1.4px; font-size: 10px; font-weight: 720 }
+.metric { color: var(--pine); line-height: 1.08; margin: 7px 0 4px; overflow-wrap: anywhere }
+.metric strong { font-family: var(--mono); font-size: 40px; font-weight: 600; letter-spacing: -3px }
+.metric span { color: #46564d; font-size: 16px; font-weight: 550; letter-spacing: -.4px }
+.target-line { color: #435149; font-size: 12px }
+.chart { margin-top: 15px; --threshold: 50% }
+.track { background: linear-gradient(transparent 6px, #edece3 6px); position: relative; height: 12px; border-bottom: 1px solid var(--line) }
+.target-band, .gap-band, .tick { position: absolute; bottom: 0 }
+.target-band { left: 0; width: min(var(--threshold), var(--active)); height: 6px; background: #386551 }
+.gap-band { left: var(--threshold); width: max(0%, calc(var(--active) - var(--threshold))); height: 10px; background: #f3dfb9 }
+.tick { left: var(--threshold); height: 14px; width: 2px; background: var(--amber); transform: translateX(-1px) }
+.legend { justify-content: space-between; gap: 6px; flex-wrap: wrap; margin-top: 4px; font: 10px/1.4 var(--mono); color: #536057 }
+#savings { color: #066748; margin-top: 11px; font: 600 14px/1.4 var(--mono); overflow-wrap: anywhere }
+#savings::before { content: ""; display: inline-block; width: 5px; height: 5px; background: var(--green); margin: 0 7px 2px 0 }
+#decision { display: inline-block; background: #eef4ed; color: #395644; padding: 4px 7px; border-radius: 4px; font-size: 11px; margin-top: 7px }
+#decision.warning { background: #fff1d7; color: #7d4510 }
+#inputs { margin-top: 14px }
+.fields { align-items: end; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 12px }
+label { display: block; min-width: 0; color: #38493f; font-size: 12px; font-weight: 600 }
+label small { font-size: 10px; font-weight: 400 }
+input, select { margin-top: 4px; display: block; width: 100%; min-width: 0; height: 35px; border: 1px solid #c9c9bc; background: #fffefa; border-radius: 5px; padding: 5px 7px; font: 13px var(--mono) }
+select { font: 12px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif }
+details { margin-top: 12px; border-block: 1px solid var(--line) }
+summary { padding: 9px 0; font-size: 12px; color: #33483b; font-weight: 550 }
+summary span { float: right; color: #536157; font: 11px/1.6 var(--mono) }
+details .fields { padding: 2px 0 12px }
+#milestones { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 10px }
+#milestones span { background: #f0eee6; border-radius: 4px; padding: 4px 6px; font: 10px var(--mono) }
+#read-status, #observed, #action-status { color: #43564a; font-size: 12px }
+#lag { margin-top: 6px; font-size: 11px; color: #536057 }
+input:invalid { border-color: #b3531f }
+#observed, #action-status { margin-top: 8px }
+#read-status { margin-bottom: 10px }
+.actions { margin-top: 12px; align-items: stretch; gap: 8px }
+.primary { flex: 1.5; background: var(--pine); color: white }
+.secondary { flex: 1; background: #fffefa; border-color: #c9c9bc; color: var(--pine) }
+button:disabled { opacity: .52; cursor: default }
+button:not(:disabled):hover { filter: brightness(.94) }
+footer { justify-content: space-between; gap: 8px; padding: 10px 18px 14px; border-top: 1px solid var(--line) }
+a { color: #3c5847; font-size: 11px; text-underline-offset: 3px }
+@media (max-width: 350px) {
+  header { padding: 11px 12px }
+  main { padding: 12px }
+  footer { padding-inline: 12px }
+  .fields { gap: 9px }
+  .brand { gap: 5px }
+  .card { padding-inline: 12px }
+}
