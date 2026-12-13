@@ -1,11 +1,12 @@
 import { ALL_TIERS, analyzeTierGap, buildRenewalWorksheetMarkdown, decisionText, formatCount, formatUsd } from "./pricing.js";
-import { readOpenKlaviyoTab } from "./extractor.js";
+import { canExportManualDraft, readOpenKlaviyoTab } from "./extractor.js";
 
 const el = id => document.getElementById(id);
 let analysis = null;
 let importedCap = null;
 let usedMonthlySends = null;
 let pageKind = null;
+let currentFeeFromTab = false;
 let menuCap;
 let copyTimer;
 let revision = 0;
@@ -27,7 +28,7 @@ function refresh() {
   if (currentCap !== menuCap || !el("target").querySelector('[value="custom"]')) {
     const target = el("target");
     const selection = target.value;
-    target.replaceChildren(new Option("Next cheaper tier", "auto"));
+    target.replaceChildren(new Option("Next lower cap", "auto"));
     for (const [cap, fee] of ALL_TIERS.filter(([cap]) => cap < currentCap).reverse()) {
       target.add(new Option(`${formatCount(cap)} · ${formatUsd(fee)}/mo`, String(cap)));
     }
@@ -52,17 +53,17 @@ function refresh() {
     analysis = analyzeTierGap({
       activeProfiles: raw, usedMonthlySends, requireObserved:true, plannedMonthlySends: el("sends").value, renewalDateIso: el("renewal").value,
       targetCap, currentMonthlyFee: el("current-fee").value, targetMonthlyFee: el("target-fee").value, currentPlanCap: importedCap
-    });
+    }, { currentFeeFromTab });
   } catch (e) {
     analysis = null;
     error = e.message;
     if (raw && error.includes("monthly fee")) el("fees").open = true;
   }
   const a = analysis;
-  el("copy").disabled = el("download").disabled = !a;
+  el("copy").disabled = el("download").disabled = !canExportManualDraft(a, pageKind);
   el("gap").textContent = a ? formatCount(a.profilesToDrop) : "—";
   el("unit").textContent = a?.profilesToDrop === 1 ? "profile" : "profiles";
-  el("target-line").textContent = a ? `to trim for the ${formatUsd(a.targetMonthlyFee)}/mo tier` :
+  el("target-line").textContent = a ? `to trim at ${formatUsd(a.targetMonthlyFee)}/mo (${a.targetFeeSource === "table" ? "reference table" : "entered, unverified"})` :
     error === "Enter your active profile count." ? "Read your tab or enter an active profile count." : error;
   el("chart").hidden = !a;
   if (a) {
@@ -72,11 +73,23 @@ function refresh() {
     el("chart").style.setProperty("--threshold", threshold + "%");
     el("target-label").textContent = `${formatCount(a.targetCap)} target`;
     el("active-label").textContent = `${formatCount(a.activeProfiles)} active`;
+  } else {
+    el("target-label").textContent = el("active-label").textContent = "";
+    el("chart").style.removeProperty("--active");
+    el("chart").style.removeProperty("--threshold");
+  }
+  if (pageKind) {
+    const observed = [];
+    if (importedCap !== null) observed.push(`Billed cap: ${formatCount(importedCap)} profiles.`);
+    if (currentFeeFromTab) observed.push(`Read fee: ${formatUsd(Number(el("current-fee").value))}/mo.`);
+    else observed.push("Verify the current fee. Blank fee fields use reference rates.");
+    if (usedMonthlySends !== null) observed.push(`Used this cycle: ${formatCount(usedMonthlySends)} sends. Enter your full-month forecast above.`);
+    showText("observed", observed.join(" "));
   }
   const increase = a && Math.round(a.targetMonthlyFee * 100) - Math.round(a.currentMonthlyFee * 100);
-  showText("savings", increase > 0 ? `The target costs ${formatUsd(increase / 100)} more per month.` : "");
+  showText("savings", increase > 0 ? `The displayed target rate is ${formatUsd(increase / 100)} higher. Confirm both quotes.` : "");
   showText("decision", a ? decisionText(a) : "");
-  el("decision").classList.toggle("warning", Boolean(a && (a.withinPlanSendLimit === false || a.verdict === "FORECAST_CONFLICT" || a.verdict === "DIY_BETTER")));
+  el("decision").classList.toggle("warning", Boolean(a && (a.withinPlanSendLimit !== true || a.verdict === "DIY_BETTER")));
   const schedule = el("milestones");
   schedule.replaceChildren();
   schedule.hidden = el("lag").hidden = !a?.renewalMilestones;
@@ -92,10 +105,19 @@ function refresh() {
 el("inputs").addEventListener("submit", event => event.preventDefault());
 function clearSource() {
   el("inputs").reset();
+  el("target").value = "auto";
   importedCap = usedMonthlySends = pageKind = null;
+  currentFeeFromTab = false;
   showText("observed", "");
 }
 el("inputs").addEventListener("input", event => {
+  // An edit breaks tab provenance even if the same amount is typed back.
+  if (event.target === el("current-fee")) currentFeeFromTab = false;
+  if (event.target === el("active") && !pageKind) {
+    if (el("read-status").textContent) showText("read-status", "Manual entry. Previous tab values cleared.");
+    // A changed manual count can infer an entirely different current plan.
+    el("current-fee").value = el("target-fee").value = "";
+  }
   if (event.target === el("active") && pageKind) {
     const edited = el("active").value;
     clearSource();
@@ -130,25 +152,22 @@ el("read").addEventListener("click", async () => {
     pageKind = result.pageKind;
     importedCap = d.planProfileLimit;
     usedMonthlySends = d.monthlySends;
+    currentFeeFromTab = d.currentMonthlyFee != null;
     el("active").value = d.activeProfiles ?? "";
     el("current-fee").value = d.currentMonthlyFee ?? "";
     el("renewal").value = d.renewalDate ?? "";
-    const observed = [];
-    if (importedCap !== null) observed.push(`Billed cap: ${formatCount(importedCap)} profiles.`);
-    if (d.currentMonthlyFee !== null) observed.push(`Read fee: ${formatUsd(d.currentMonthlyFee)}/mo.`);
-    else observed.push("Verify the current fee. Blank fee fields use reference rates.");
-    if (d.monthlySends !== null) observed.push(`Used this cycle: ${formatCount(d.monthlySends)} sends. Enter your full-month forecast above.`);
-    showText("observed", observed.join(" "));
-    showText("read-status", [`Read from Klaviyo ${pageKind === "lists" ? "Lists & Segments" : pageKind}.`, ...result.notes].join(" "));
+    showText("read-status", [`Klaviyo ${pageKind === "lists" ? "Lists & Segments" : pageKind} snapshot. Copy and download disabled. Re-enter the active count to clear tab data and start a manual worksheet.`, ...result.notes].join(" "));
     refresh();
   } catch {
+    clearSource();
+    refresh();
     showText("read-status", "Tab read unavailable. Reopen this popup on Klaviyo or enter your figures below.");
   } finally { el("inputs").inert = false; el("read").disabled = false; }
 });
 
 const worksheet = () => buildRenewalWorksheetMarkdown(analysis, { pageKind });
 el("copy").addEventListener("click", async () => {
-  if (!analysis) return;
+  if (!canExportManualDraft(analysis, pageKind)) return;
   const requested = ++revision;
   clearTimeout(copyTimer);
   el("copy").textContent = "Copy Worksheet (.md)";
@@ -165,7 +184,7 @@ el("copy").addEventListener("click", async () => {
   }
 });
 el("download").addEventListener("click", () => {
-  if (!analysis) return;
+  if (!canExportManualDraft(analysis, pageKind)) return;
   const url = URL.createObjectURL(new Blob([worksheet()], { type: "text/markdown;charset=utf-8" }));
   const link = document.createElement("a");
   link.href = url;

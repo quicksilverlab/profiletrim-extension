@@ -35,6 +35,10 @@ export function readOpenKlaviyoTab(fixture) {
   }
 
   const values = Object.fromEntries(Object.keys(detected).map(key => [key, new Set()]));
+  // Compare the entire meter locally. A current denominator is never a
+  // proposed plan allowance and must not be copied out of the tab.
+  const sendDenominators = new Set();
+  let invalidMeter = false;
   const num = "(\\d{1,3}(?:,\\d{3})+|\\d+)";
   const pair = num + "(?:\\s*\\/\\s*" + num + ")?";
   const label = "(active (?:email )?profiles|(?:monthly )?email sends)";
@@ -69,7 +73,15 @@ export function readOpenKlaviyoTab(fixture) {
       if (/profiles/i.test(metric)) {
         count("activeProfiles", used);
         count("planProfileLimit", limit);
-      } else count("monthlySends", used);
+      } else {
+        count("monthlySends", used);
+        if (!Number.isSafeInteger(Number(used.replaceAll(",", "")))) invalidMeter = true;
+        if (limit != null) {
+          const denominator = Number(limit.replaceAll(",", ""));
+          if (!Number.isSafeInteger(denominator) || denominator <= 0) invalidMeter = true;
+          else sendDenominators.add(denominator);
+        }
+      }
       return;
     }
     count("planProfileLimit", cap.exec(line)?.[1]);
@@ -86,8 +98,19 @@ export function readOpenKlaviyoTab(fixture) {
   // Combine adjacent fragments only when every fragment consists entirely of
   // metric labels, units, numbers or date words. Unrelated text breaks a group.
   const allowed = /^(?:(?:active|email|profiles|monthly|sends|plan|profile|limit|cap|current|fee|mo|month|renews|on|next|billing|renewal|date|jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\b|[\d\s,$:：./-])+$/i;
+  // Unsupported text stays outside the group. Keep only a boundary marker if
+  // a nearby reading could be incomplete, e.g. a split "of" or "N/A".
+  const sendLabel = /\bemail\s+sends\b/i;
+  function fragment(raw) {
+    const line = raw.trim();
+    if (line.length <= 150 && allowed.test(line)) return line;
+    if (sendLabel.test(line) && /\d/.test(line)) invalidMeter = true;
+    if (/^sends\b/i.test(line) && /\d/.test(line)) return "?sends";
+    return /^(?:[\d/.,−—-]|(?:of|emails|this month|per month|n\/a|unlimited)\b)/i.test(line) ? "?" : "";
+  }
   function scan(lines) {
     for (let i = 0; i < lines.length; i++) {
+      if (lines[i] === "?sends" && /\bemail$/i.test(lines[i - 1] ?? "")) invalidMeter = true;
       let joined = "", longest = "", end = i;
       for (let j = i; j < Math.min(i + 10, lines.length); j++) {
         const part = lines[j].trim().replace(/\s+/g, " ");
@@ -100,12 +123,23 @@ export function readOpenKlaviyoTab(fixture) {
           end = j;
         }
       }
-      if (longest) { parseLine(longest); i = end; }
+      if (longest) {
+        if (sendLabel.test(longest) &&
+            [lines[i - 1], lines[end + 1]].some(part => part && /^(?:\?|\/)|\/$/.test(part))) {
+          invalidMeter = true;
+        }
+        parseLine(longest);
+        i = end;
+      } else if (sendLabel.test(joined) &&
+                 (/^(?:monthly )?email sends\b/i.test(joined) || /^\d/.test(joined))) {
+        // A visible meter has no safe reading. Do not silently use its sibling.
+        invalidMeter = true;
+      }
     }
   }
 
   if (fixture) {
-    scan(String(fixture.text ?? "").split(/\r?\n/));
+    scan(String(fixture.text ?? "").split(/\r?\n/).map(fragment));
   } else {
     // Skip contact rows, form controls and hidden subtrees before visiting text.
     // Small local groups preserve label/value layouts without copying the page.
@@ -131,7 +165,8 @@ export function readOpenKlaviyoTab(fixture) {
         scan(group);
         group = [];
       }
-      if (line.length <= 150 && allowed.test(line)) group.push(line);
+      const part = fragment(line);
+      if (part) group.push(part);
       else if (group.at(-1) !== "") group.push("");
       previousBlock = block;
     }
@@ -139,6 +174,11 @@ export function readOpenKlaviyoTab(fixture) {
   }
 
   for (const [key, found] of Object.entries(values)) {
+    if (key === "monthlySends" && (invalidMeter || sendDenominators.size > 1)) {
+      result.conflicts.push(key);
+      notes.push("Conflicting or invalid email send meters. Confirm the billing cycle manually.");
+      continue;
+    }
     if (found.size === 1) detected[key] = found.values().next().value;
     if (found.size > 1) {
       result.conflicts.push(key);
@@ -154,4 +194,11 @@ export function readOpenKlaviyoTab(fixture) {
 
 export function extractKlaviyoMetricsFromText(pageUrl, pageTitle, bodyText) {
   return readOpenKlaviyoTab({ url: pageUrl, title: pageTitle, text: bodyText });
+}
+
+// A tab can switch accounts without closing the popup. Do not monitor the tab
+// or inject again on export. Only a fresh manual draft can leave the popup.
+export function canExportManualDraft(row, pageKind) {
+  return Boolean(row) && pageKind === null && row.usedMonthlySends === null &&
+    row.currentFeeSource !== "tab";
 }

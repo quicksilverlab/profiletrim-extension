@@ -13,7 +13,7 @@ export const runtimeFiles = [
 
 export function verifyManifest(manifest) {
   assert.equal(manifest.manifest_version, 3);
-  assert.equal(manifest.version, "1.0.1");
+  assert.equal(manifest.version, "1.0.2");
   assert.equal(manifest.name, "ProfileTrim — Klaviyo Billing & Active Profile Tier Checker");
   assert.equal(manifest.short_name, "ProfileTrim");
   assert.equal(manifest.description, "Estimate the gap to a lower Klaviyo email tier using active profile counts and sends. Local tab read, zero API keys.");

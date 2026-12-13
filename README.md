@@ -1,38 +1,21 @@
-# ProfileTrim — Klaviyo Billing & Active Profile Tier Checker (Chrome Extension)
+# ProfileTrim Chrome extension · safety notice
 
-Check the gap between your active profile count and a lower email plan. The Chrome popup works locally. Copy a Markdown worksheet for the people who own campaign volume and billing.
+**Do not use a previous worksheet to authorize a plan change.** Versions 1.0.0 and 1.0.1 could show room for more sends or a fee reduction without the quoted send limit. A recognizable profile cap cannot establish that limit. Conflicting meters could also go unnoticed. A saved worksheet may belong to a different account. Earlier files, unpacked copies and tags do not update when this source changes.
 
-**Using version 1.0.0?** Rebuild from this branch and read Billing again. The earlier popup could miss a send overage, mix in the rate for a different product or retain the previous account after a failed read. Verify `1.0.1` in the extension details before reviewing a new quote.
+Recheck the correct account and any shared billing family in Billing. Verify the period, meter cutoff, sends already made, remaining campaigns and flows, protected profiles, both fees and the written allowance for the proposed tier. Count shared usage once. Pause the change if any of these facts are missing or disagree. A profile gap alone cannot justify suppressing anyone.
 
-## Check a renewal
+## What version 1.0.2 can show
 
-1. Open a Klaviyo billing overview. Choose **Read Klaviyo Tab**. Verify the count, billed cap, send meter and date. The current price must have an explicit email plan label to be imported. Blank fees use reference rates. Enter your negotiated fees and confirm the allowance on the quote.
-2. Enter all sends in that billing cycle, including those already sent. For example, 150,001 sends used against an allowance of 150,000 puts the change on hold even if the forecast says 42,000. A forecast below usage needs correction. Missing usage leaves capacity unverified.
-3. Check **Copy Worksheet** or **Download**. Keep the document private. A count cannot establish which profiles are eligible or whether the bill will fall. The worksheet records dates for your own review. The popup cannot change a list, schedule work or switch a plan.
+- The popup compares aggregate profile counts. It has no field for the quoted send allowance. It cannot confirm capacity, eligibility or a lower bill. Blank prices use illustrative rates where available.
+- **Read Klaviyo Tab** takes a local snapshot. It can miss values on unfamiliar pages. It does not follow account switches or changes on the page. A new read clears previous inputs even if it fails.
+- Copy and download are disabled for tab readings. Re-entering the active count clears the tab values and starts a manual draft. Check all entries again. Manual worksheets omit observed usage and cannot confirm the target. Keep the files private.
 
-A new read clears previous inputs, even if it fails. Conflicting counters prevent the import. Editing the imported active count switches to manual entry and clears the old account values. People and list pages may have incomplete totals. Confirm the full account in Billing.
+## Scope and removal
 
-The built-in table estimates USD fees, 500 sends for the reference free tier and ten times the cap on listed paid tiers. A custom tier outside the table needs a separate allowance check. For explicit limits and growth, use the [free planner](https://profiletrim.com/) or [offline renewal worksheet](https://github.com/quicksilverlab/profiletrim-cli/blob/main/examples/agency-renewal.md). See [Klaviyo billing](https://help.klaviyo.com/hc/en-us/articles/115000976672) for how and when a lower tier can take effect.
+The extension uses only `activeTab` and `scripting`. The read button runs the bundled reader on a supported active tab. Closing the popup discards its inputs. Temporary tab access may last beyond the popup. The extension has no background process or storage permission. It does not submit changes to an account. External links open only when selected. See the [privacy notice](https://profiletrim.com/extension-privacy).
 
-## Privacy and permissions
+For an existing copy, check the version in `chrome://extensions`. Disable or remove old copies there. Removal leaves downloaded files and previous copies intact. Discard stale worksheets and correct any decision made from them before acting on it.
 
-Only `activeTab` and `scripting` are required. The extension examines visible text on supported Klaviyo pages after a click. It keeps matching aggregate figures in the popup. It uses no account token, background process, storage or network API. External links open only when selected. The [privacy notice](https://profiletrim.com/extension-privacy) covers the extension.
+## Source verification
 
-## Load Unpacked in Chrome
-
-```bash
-git clone https://github.com/quicksilverlab/profiletrim-extension.git
-cd profiletrim-extension
-npm test
-```
-
-The test command generates the local icons.
-
-1. Open `chrome://extensions` and enable **Developer mode**.
-2. Click **Load unpacked** and select this directory.
-
-## Run Automated Tests
-
-```bash
-npm test
-```
+With Node.js 20.11 or later, `npm test` generates the local fallback icons and runs the checks. The version in this branch identifies the source correction. It does not establish a store update.

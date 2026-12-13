@@ -1,6 +1,6 @@
 {
   "name": "@quicksilverlab/profiletrim-extension",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "Local-first MV3 Chrome extension that estimates a Klaviyo email tier gap using aggregate counts — strictly activeTab + scripting, zero API keys, zero network calls.",
   "type": "module",
   "license": "MIT",
